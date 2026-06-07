@@ -1,0 +1,22 @@
+{
+  "reviewDecision": "CHANGES_REQUESTED",
+  "latestReviews": [
+    {
+      "author": {
+        "login": "reviewer-two"
+      },
+      "state": "CHANGES_REQUESTED",
+      "submittedAt": "2026-06-02T08:55:00Z"
+    }
+  ],
+  "reviewRequests": [
+    {
+      "login": "reviewer-three"
+    }
+  ],
+  "mergeStateStatus": "BLOCKED",
+  "mergeable": "CONFLICTING",
+  "statusCheckRollup": [],
+  "updatedAt": "2026-06-02T08:58:00Z",
+  "url": "https://github.com/acme/web/pull/77"
+}

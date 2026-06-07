@@ -1,0 +1,51 @@
+{
+  "state": "ready",
+  "account": "octocat",
+  "host": "github.com",
+  "updatedAt": "2026-06-02T09:32:00Z",
+  "pullRequests": [
+    {
+      "stableID": "acme/api#123",
+      "repository": "acme/api",
+      "number": 123,
+      "title": "Add billing retry workflow",
+      "url": "https://github.com/acme/api/pull/123",
+      "authorLogin": "octocat",
+      "isDraft": false,
+      "updatedAt": "2026-06-02T09:12:00Z",
+      "approval": "approved",
+      "checks": {
+        "state": "pending",
+        "passing": 1,
+        "pending": 1,
+        "failing": 0
+      },
+      "notableChecks": [
+        {
+          "name": "integration",
+          "workflow": "CI",
+          "bucket": "pending",
+          "url": "https://github.com/acme/api/actions/runs/1/job/3"
+        }
+      ]
+    },
+    {
+      "stableID": "acme/web#77",
+      "repository": "acme/web",
+      "number": 77,
+      "title": "Refresh dashboard import flow",
+      "url": "https://github.com/acme/web/pull/77",
+      "authorLogin": "octocat",
+      "isDraft": true,
+      "updatedAt": "2026-06-02T08:44:00Z",
+      "approval": "changesRequested",
+      "checks": {
+        "state": "unknown",
+        "passing": 0,
+        "pending": 0,
+        "failing": 0
+      },
+      "notableChecks": []
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+[
+  {
+    "bucket": "pass",
+    "completedAt": "2026-06-02T09:28:00Z",
+    "description": "Build passed",
+    "event": "push",
+    "link": "https://github.com/acme/api/actions/runs/1/job/2",
+    "name": "build",
+    "startedAt": "2026-06-02T09:25:00Z",
+    "state": "SUCCESS",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "pending",
+    "completedAt": null,
+    "description": "Integration tests running",
+    "event": "push",
+    "link": "https://github.com/acme/api/actions/runs/1/job/3",
+    "name": "integration",
+    "startedAt": "2026-06-02T09:29:00Z",
+    "state": "IN_PROGRESS",
+    "workflow": "CI"
+  }
+]

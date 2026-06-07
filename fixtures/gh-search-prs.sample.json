@@ -1,0 +1,38 @@
+[
+  {
+    "number": 123,
+    "title": "Add billing retry workflow",
+    "url": "https://github.com/acme/api/pull/123",
+    "repository": {
+      "name": "api",
+      "nameWithOwner": "acme/api"
+    },
+    "author": {
+      "login": "octocat"
+    },
+    "isDraft": false,
+    "updatedAt": "2026-06-02T09:12:00Z",
+    "createdAt": "2026-06-01T15:04:00Z",
+    "labels": [
+      {
+        "name": "backend"
+      }
+    ]
+  },
+  {
+    "number": 77,
+    "title": "Refresh dashboard import flow",
+    "url": "https://github.com/acme/web/pull/77",
+    "repository": {
+      "name": "web",
+      "nameWithOwner": "acme/web"
+    },
+    "author": {
+      "login": "octocat"
+    },
+    "isDraft": true,
+    "updatedAt": "2026-06-02T08:44:00Z",
+    "createdAt": "2026-06-02T07:20:00Z",
+    "labels": []
+  }
+]

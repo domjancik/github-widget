@@ -1,0 +1,18 @@
+{
+  "reviewDecision": "APPROVED",
+  "latestReviews": [
+    {
+      "author": {
+        "login": "reviewer-one"
+      },
+      "state": "APPROVED",
+      "submittedAt": "2026-06-02T09:30:00Z"
+    }
+  ],
+  "reviewRequests": [],
+  "mergeStateStatus": "CLEAN",
+  "mergeable": "MERGEABLE",
+  "statusCheckRollup": [],
+  "updatedAt": "2026-06-02T09:31:00Z",
+  "url": "https://github.com/acme/api/pull/123"
+}

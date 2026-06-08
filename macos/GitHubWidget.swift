@@ -2420,7 +2420,7 @@ private final class GitHubPRView: NSView {
             drawText(
                 meta,
                 in: NSRect(x: rect.minX + 6, y: rect.minY + 4, width: max(32, approvalRect.minX - rect.minX - 10), height: 15),
-                font: .monospacedSystemFont(ofSize: 10, weight: .medium),
+                font: monospacedMetadataFont(ofSize: 10, weight: .medium),
                 color: NSColor(calibratedWhite: 1, alpha: 0.82),
                 alignment: .left
             )
@@ -2432,12 +2432,12 @@ private final class GitHubPRView: NSView {
         let statusMaxX = rect.maxX - 8
         let textWidth = max(80, statusX - rect.minX - 12)
 
-        let metaFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+        let metaFont = monospacedMetadataFont(ofSize: 10, weight: .medium)
         let metaColor = NSColor(calibratedWhite: 1, alpha: 0.52)
         let metaRect = NSRect(x: rect.minX + 8, y: rect.minY + 4, width: textWidth, height: 13)
         let numberText = "#\(pullRequest.number)"
-        let numberWidth = ceil((numberText as NSString).size(withAttributes: [.font: metaFont]).width) + 4
-        let measuredAgeWidth = min(max(46, ceil((age as NSString).size(withAttributes: [.font: metaFont]).width) + 2), 88)
+        let numberWidth = ceil(estimatedTextWidth(numberText, font: metaFont)) + 4
+        let measuredAgeWidth = min(max(46, ceil(estimatedTextWidth(age, font: metaFont)) + 2), 88)
         let gap: CGFloat = 6
         let showsAge = metaRect.width >= numberWidth + measuredAgeWidth + 42 + gap * 2
         let ageWidth = showsAge ? measuredAgeWidth : 0
@@ -2639,6 +2639,33 @@ private final class GitHubPRView: NSView {
         (value as NSString).draw(in: rect, withAttributes: attributes)
     }
 
+    private func monospacedMetadataFont(ofSize size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        NSFont(name: "Menlo", size: size) ?? NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    private func estimatedTextWidth(_ value: String, font: NSFont) -> CGFloat {
+        let pointSize = max(1, font.pointSize)
+        let defaultWidth = pointSize * (font.isFixedPitch ? 0.62 : 0.56)
+        var width: CGFloat = 0
+
+        for scalar in value.unicodeScalars {
+            switch scalar.value {
+            case 9, 32:
+                width += pointSize * 0.34
+            case 33, 44, 46, 58, 59, 73, 105, 108, 124:
+                width += pointSize * 0.32
+            case 35, 37, 38, 64, 77, 87, 109, 119:
+                width += pointSize * 0.78
+            case 0x3000...0x10FFFF:
+                width += pointSize
+            default:
+                width += defaultWidth
+            }
+        }
+
+        return width
+    }
+
     private func drawChip(_ value: String, in rect: NSRect, tone: ChipTone) {
         tone.fill.setFill()
         NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
@@ -2678,7 +2705,7 @@ private final class GitHubPRView: NSView {
             var labelWidth: CGFloat = 0
             for _ in 0..<3 {
                 let overflow = max(1, dots.count - capacity)
-                labelWidth = ceil(("+\(overflow)" as NSString).size(withAttributes: [.font: overflowFont]).width) + 5
+                labelWidth = ceil(estimatedTextWidth("+\(overflow)", font: overflowFont)) + 5
                 let availableDotWidth = max(0, rect.width - labelWidth - overflowGap)
                 let nextCapacity = dotCapacity(width: availableDotWidth, spacing: spacing, radius: dotRadius)
                 if nextCapacity == capacity {
@@ -2786,7 +2813,7 @@ private final class GitHubPRView: NSView {
 
     private func chipWidth(for value: String, fontSize: CGFloat) -> CGFloat {
         let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
-        let width = (value as NSString).size(withAttributes: [.font: font]).width + 12
+        let width = estimatedTextWidth(value, font: font) + 12
         return min(max(42, ceil(width)), 88)
     }
 

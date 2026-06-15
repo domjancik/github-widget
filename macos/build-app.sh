@@ -31,7 +31,7 @@ if [[ -z "${SDKROOT:-}" ]]; then
   export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 fi
 
-rm -rf "$APP"
+rm -rf "$APP" "$CACHE_DIR"
 mkdir -p "$MACOS" "$RESOURCES" "$CACHE_DIR" "$TMP_DIR"
 
 swiftc \

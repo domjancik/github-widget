@@ -1114,6 +1114,75 @@ private final class ProcessOutputBuffer {
     }
 }
 
+private struct GitHubCLIResolution {
+    let executableURL: URL?
+    let checkedPaths: [String]
+}
+
+private enum GitHubCLIResolver {
+    static let defaultLocations = [
+        "/opt/homebrew/bin/gh",
+        "/usr/local/bin/gh",
+    ]
+
+    static func resolve(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        standardLocations: [String] = defaultLocations,
+        fileManager: FileManager = .default
+    ) -> GitHubCLIResolution {
+        let candidates = candidatePaths(
+            pathValue: environment["PATH"],
+            standardLocations: standardLocations
+        )
+
+        for path in candidates where isExecutableFile(at: path, fileManager: fileManager) {
+            return GitHubCLIResolution(
+                executableURL: URL(fileURLWithPath: path),
+                checkedPaths: candidates
+            )
+        }
+
+        return GitHubCLIResolution(executableURL: nil, checkedPaths: candidates)
+    }
+
+    static func candidatePaths(pathValue: String?, standardLocations: [String] = defaultLocations) -> [String] {
+        var seen = Set<String>()
+        var candidates: [String] = []
+
+        func append(_ path: String) {
+            let expanded = (path as NSString).expandingTildeInPath
+            guard !expanded.isEmpty, !seen.contains(expanded) else {
+                return
+            }
+            seen.insert(expanded)
+            candidates.append(expanded)
+        }
+
+        for location in standardLocations {
+            append(location)
+        }
+
+        for directory in (pathValue ?? "").split(separator: ":", omittingEmptySubsequences: true) {
+            let ghPath = URL(fileURLWithPath: String(directory))
+                .appendingPathComponent("gh")
+                .standardizedFileURL
+                .path
+            append(ghPath)
+        }
+
+        return candidates
+    }
+
+    private static func isExecutableFile(at path: String, fileManager: FileManager) -> Bool {
+        var isDirectory = ObjCBool(false)
+        guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else {
+            return false
+        }
+        return fileManager.isExecutableFile(atPath: path)
+    }
+}
+
 private final class GitHubPRPoller {
     var onSnapshot: ((PullRequestSnapshot) -> Void)?
 
@@ -1272,9 +1341,24 @@ private final class GitHubPRPoller {
     }
 
     private func runGH(arguments: [String]) -> CommandResult {
+        let resolution = GitHubCLIResolver.resolve()
+        guard let executableURL = resolution.executableURL else {
+            let checked = resolution.checkedPaths.isEmpty
+                ? "no PATH directories"
+                : resolution.checkedPaths.joined(separator: ", ")
+            let result = CommandResult(
+                exitCode: 127,
+                stdout: "",
+                stderr: "GitHub CLI not found. Checked executable paths: \(checked)",
+                timedOut: false
+            )
+            GitHubWidgetLogger.commandFailure(arguments: arguments, result: result)
+            return result
+        }
+
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["gh"] + arguments
+        process.executableURL = executableURL
+        process.arguments = arguments
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
@@ -1400,7 +1484,10 @@ private final class GitHubPRPoller {
         if message.contains("could not resolve host") || message.contains("network") {
             return .networkUnavailable
         }
-        if message.contains("no such file") || message.contains("could not run gh") || message.contains("env: gh") {
+        if message.contains("github cli not found") ||
+            message.contains("no such file") ||
+            message.contains("could not run gh") ||
+            message.contains("env: gh") {
             return .ghMissing
         }
         return .commandFailed
@@ -2520,7 +2607,7 @@ private final class GitHubPRView: NSView {
             detail = "gh search returned an empty list."
         case .ghMissing:
             title = "GitHub CLI not found"
-            detail = "Install gh and run from a shell where it is on PATH."
+            detail = "Install gh with Homebrew or ensure it is available on PATH."
         case .authRequired:
             title = "GitHub authentication required"
             detail = "Run gh auth login."
@@ -3045,6 +3132,8 @@ private enum SmokeTests {
             """
             let emptyLinkChecks = try decoder.decode([GitHubCheckRow].self, from: Data(emptyLinkChecksJSON.utf8))
             assert(emptyLinkChecks.count == 1 && emptyLinkChecks[0].link == nil, "checks decoder should tolerate empty link URLs", failures: &failures)
+
+            try testGitHubCLIResolver(failures: &failures)
         } catch {
             failures.append("Unexpected smoke-test error: \(error)")
         }
@@ -3064,6 +3153,81 @@ private enum SmokeTests {
         if !condition {
             failures.append(message)
         }
+    }
+
+    private static func testGitHubCLIResolver(failures: inout [String]) throws {
+        let defaultCandidates = GitHubCLIResolver.candidatePaths(pathValue: nil)
+        assert(
+            Array(defaultCandidates.prefix(2)) == GitHubCLIResolver.defaultLocations,
+            "gh resolver should check Apple Silicon and Intel Homebrew paths first",
+            failures: &failures
+        )
+
+        let fileManager = FileManager.default
+        let root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("github-widget-gh-resolver-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let appleHomebrewGH = root
+            .appendingPathComponent("opt", isDirectory: true)
+            .appendingPathComponent("homebrew", isDirectory: true)
+            .appendingPathComponent("bin", isDirectory: true)
+            .appendingPathComponent("gh")
+        let intelHomebrewGH = root
+            .appendingPathComponent("usr", isDirectory: true)
+            .appendingPathComponent("local", isDirectory: true)
+            .appendingPathComponent("bin", isDirectory: true)
+            .appendingPathComponent("gh")
+        try createExecutableFile(at: appleHomebrewGH)
+        try createExecutableFile(at: intelHomebrewGH)
+
+        let homebrewResolution = GitHubCLIResolver.resolve(
+            environment: [:],
+            standardLocations: [appleHomebrewGH.path, intelHomebrewGH.path]
+        )
+        assert(
+            homebrewResolution.executableURL?.path == appleHomebrewGH.path,
+            "gh resolver should prefer Apple Silicon Homebrew before Intel Homebrew",
+            failures: &failures
+        )
+
+        let pathDirectory = root
+            .appendingPathComponent("custom-path", isDirectory: true)
+            .appendingPathComponent("bin", isDirectory: true)
+        let pathGH = pathDirectory.appendingPathComponent("gh")
+        try createExecutableFile(at: pathGH)
+
+        let pathResolution = GitHubCLIResolver.resolve(
+            environment: ["PATH": pathDirectory.path],
+            standardLocations: [root.appendingPathComponent("missing-gh").path]
+        )
+        assert(
+            pathResolution.executableURL?.path == pathGH.path,
+            "gh resolver should fall back to PATH directories",
+            failures: &failures
+        )
+
+        let nonExecutableDirectory = root.appendingPathComponent("non-executable", isDirectory: true)
+        let nonExecutableGH = nonExecutableDirectory.appendingPathComponent("gh")
+        try fileManager.createDirectory(at: nonExecutableDirectory, withIntermediateDirectories: true)
+        _ = fileManager.createFile(atPath: nonExecutableGH.path, contents: Data())
+
+        let missingResolution = GitHubCLIResolver.resolve(
+            environment: ["PATH": nonExecutableDirectory.path],
+            standardLocations: [root.appendingPathComponent("still-missing-gh").path]
+        )
+        assert(
+            missingResolution.executableURL == nil,
+            "gh resolver should reject missing and non-executable files",
+            failures: &failures
+        )
+    }
+
+    private static func createExecutableFile(at url: URL) throws {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = fileManager.createFile(atPath: url.path, contents: Data("#!/bin/sh\n".utf8))
+        _ = chmod(url.path, mode_t(0o755))
     }
 }
 

@@ -51,7 +51,7 @@ Responsibilities:
 - log command failures and decode failures without raw PR payloads
 - publish updates on the main thread
 
-Use `Process` with `/usr/bin/env gh`. Capture stdout and stderr separately.
+Resolve `gh` to an absolute executable path before launching `Process`. Check `/opt/homebrew/bin/gh`, `/usr/local/bin/gh`, then any process `PATH` directories so Finder/Launchpad launches work without an interactive shell environment. Capture stdout and stderr separately.
 
 ### `GitHubPRView`
 

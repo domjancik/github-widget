@@ -72,6 +72,8 @@ Live mode requires GitHub CLI to be installed and authenticated:
 gh auth login
 ```
 
+When launched from Finder or Launchpad, the app discovers `gh` from standard Homebrew locations (`/opt/homebrew/bin/gh`, `/usr/local/bin/gh`) before falling back to the process `PATH`.
+
 The app bundle is written to `build/GitHub Widget.app`.
 
 ## Specs

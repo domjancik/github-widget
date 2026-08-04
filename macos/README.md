@@ -5,7 +5,7 @@ Native AppKit implementation for GitHub Widget.
 Files:
 
 - `GitHubWidget.swift`: app entry point, panel, GitHub poller, normalizer, browser-open action, and drawing code.
-- `GenerateAppIcon.swift`: procedural icon generator. It is opt-in through `GITHUB_WIDGET_GENERATE_ICON=1`.
+- `GenerateAppIcon.swift`: procedural icon generator used by the default app build.
 - `build-app.sh`: `swiftc` build script that produces `build/GitHub Widget.app`.
 - `run-app.sh`: helper that builds if needed and opens the app.
 

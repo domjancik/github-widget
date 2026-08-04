@@ -44,23 +44,12 @@ swiftc \
 
 cp -R "$ROOT/fixtures" "$RESOURCES/fixtures"
 
-if [[ "${GITHUB_WIDGET_GENERATE_ICON:-0}" == "1" ]]; then
-  if swift -sdk "$SDKROOT" "$ROOT/macos/GenerateAppIcon.swift" "$RESOURCES/AppIcon.icns"; then
-    ICON_FILE="AppIcon"
-  else
-    ICON_FILE=""
-    echo "warning: app icon generation failed; continuing without an icon" >&2
-  fi
-else
-  ICON_FILE=""
-fi
-
-if [[ -n "$ICON_FILE" ]]; then
-  ICON_PLIST="
-  <key>CFBundleIconFile</key>
-  <string>$ICON_FILE</string>"
-else
-  ICON_PLIST=""
+ICON_FILE="AppIcon"
+ICON_PATH="$RESOURCES/$ICON_FILE.icns"
+swift -sdk "$SDKROOT" "$ROOT/macos/GenerateAppIcon.swift" "$ICON_PATH"
+if [[ ! -s "$ICON_PATH" ]]; then
+  echo "error: app icon generation did not create $ICON_PATH" >&2
+  exit 1
 fi
 
 cat > "$CONTENTS/Info.plist" <<PLIST
@@ -88,7 +77,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
-$ICON_PLIST
+  <key>CFBundleIconFile</key>
+  <string>$ICON_FILE</string>
 </dict>
 </plist>
 PLIST

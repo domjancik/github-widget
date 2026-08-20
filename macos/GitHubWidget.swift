@@ -863,14 +863,8 @@ private enum GitHubPRNormalizer {
             return .unknown
         }
 
-        if detail.latestReviews?.contains(where: { ($0.state ?? "").uppercased() == "CHANGES_REQUESTED" }) == true {
-            return .changesRequested
-        }
-
-        if detail.reviewRequests?.isEmpty == false {
-            return .reviewRequested
-        }
-
+        // GitHub's aggregate reviewDecision is canonical when present. A PR can
+        // be approved while stale reviewRequests remain in the payload.
         switch detail.reviewDecision?.uppercased() {
         case "APPROVED":
             return .approved
@@ -879,10 +873,20 @@ private enum GitHubPRNormalizer {
         case "REVIEW_REQUIRED":
             return .reviewRequired
         case nil:
-            return .notRequired
+            break
         default:
             return .unknown
         }
+
+        if detail.latestReviews?.contains(where: { ($0.state ?? "").uppercased() == "CHANGES_REQUESTED" }) == true {
+            return .changesRequested
+        }
+
+        if detail.reviewRequests?.isEmpty == false {
+            return .reviewRequested
+        }
+
+        return .notRequired
     }
 
     static func checkSummary(from checks: [GitHubCheckRow]?, hydrationFailed: Bool = false) -> CheckSummary {
@@ -3035,6 +3039,33 @@ private enum SmokeTests {
 
             let approved = try decoder.decode(GitHubPRDetail.self, from: FixtureLoader.data(named: "gh-pr-view-approved.sample.json"))
             assert(GitHubPRNormalizer.approvalStatus(from: approved) == .approved, "approved detail should normalize to approved", failures: &failures)
+
+            let approvedWithRequestsJSON = """
+            {
+              "reviewDecision": "APPROVED",
+              "latestReviews": [
+                {
+                  "author": {
+                    "login": "reviewer-one"
+                  },
+                  "state": "APPROVED",
+                  "submittedAt": "2026-08-20T09:30:00Z"
+                }
+              ],
+              "reviewRequests": [
+                {
+                  "login": "reviewer-two"
+                }
+              ],
+              "url": "https://github.com/example/repo/pull/2772"
+            }
+            """
+            let approvedWithRequests = try decoder.decode(GitHubPRDetail.self, from: Data(approvedWithRequestsJSON.utf8))
+            assert(
+                GitHubPRNormalizer.approvalStatus(from: approvedWithRequests) == .approved,
+                "approved reviewDecision should override stale review requests",
+                failures: &failures
+            )
 
             let changes = try decoder.decode(GitHubPRDetail.self, from: FixtureLoader.data(named: "gh-pr-view-changes-requested.sample.json"))
             assert(GitHubPRNormalizer.approvalStatus(from: changes) == .changesRequested, "changes-requested detail should normalize to changesRequested", failures: &failures)

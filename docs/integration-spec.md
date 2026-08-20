@@ -92,7 +92,7 @@ Using `NSWorkspace` is preferred over shelling out to `gh pr view --web` from th
 }
 ```
 
-Known `reviewDecision` values include `APPROVED`, `CHANGES_REQUESTED`, and `REVIEW_REQUIRED`; missing/null should map to `unknown` or `notRequired` depending on branch protection and available fields.
+Known `reviewDecision` values include `APPROVED`, `CHANGES_REQUESTED`, and `REVIEW_REQUIRED`; missing/null should map to `unknown` or `notRequired` depending on branch protection and available fields. Treat `reviewDecision` as the canonical aggregate status when it is present; stale `reviewRequests` should not override an `APPROVED` decision.
 
 ## Expected Checks Payload
 

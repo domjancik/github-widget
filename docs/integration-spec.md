@@ -16,12 +16,6 @@ Per-PR hydration:
 gh pr view <url> --json reviewDecision,latestReviews,reviewRequests,statusCheckRollup,mergeStateStatus,mergeable,updatedAt,url
 ```
 
-Per-PR workflow/check detail:
-
-```sh
-gh pr checks <url> --json bucket,completedAt,description,event,link,name,startedAt,state,workflow
-```
-
 Open in browser:
 
 ```swift
@@ -37,9 +31,8 @@ Using `NSWorkspace` is preferred over shelling out to `gh pr view --web` from th
 ## Command Cadence
 
 - Search PRs every 60 seconds.
-- Hydrate only visible PRs first, initially top 10.
-- Hydrate remaining PRs opportunistically when the app is idle.
-- Refresh checks for visible PRs every 60 seconds.
+- Hydrate every returned search row with `gh pr view`.
+- Use `statusCheckRollup` from `gh pr view` as the workflow/check source.
 - Use a per-command timeout, initially 10 seconds.
 - Prevent overlapping refresh cycles.
 - Manual refresh cancels or supersedes stale pending work.
@@ -86,7 +79,16 @@ Using `NSWorkspace` is preferred over shelling out to `gh pr view --web` from th
   "reviewRequests": [],
   "mergeStateStatus": "CLEAN",
   "mergeable": "MERGEABLE",
-  "statusCheckRollup": [],
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/acme/api/actions/runs/1/job/2",
+      "name": "build",
+      "status": "COMPLETED",
+      "workflowName": "CI"
+    }
+  ],
   "updatedAt": "2026-06-02T09:31:00Z",
   "url": "https://github.com/acme/api/pull/123"
 }
@@ -94,27 +96,11 @@ Using `NSWorkspace` is preferred over shelling out to `gh pr view --web` from th
 
 Known `reviewDecision` values include `APPROVED`, `CHANGES_REQUESTED`, and `REVIEW_REQUIRED`; missing/null should map to `unknown` or `notRequired` depending on branch protection and available fields. Treat `reviewDecision` as the canonical aggregate status when it is present; stale `reviewRequests` should not override an `APPROVED` decision.
 
-## Expected Checks Payload
+## Check Normalization
 
-`gh pr checks <url> --json ...` returns a JSON array:
+`statusCheckRollup` entries are converted to the widget's internal check rows. `conclusion` is preferred, then `state`, then `status`.
 
-```json
-[
-  {
-    "bucket": "pass",
-    "completedAt": "2026-06-02T09:28:00Z",
-    "description": "Build passed",
-    "event": "push",
-    "link": "https://github.com/acme/api/actions/runs/1/job/2",
-    "name": "build",
-    "startedAt": "2026-06-02T09:25:00Z",
-    "state": "SUCCESS",
-    "workflow": "CI"
-  }
-]
-```
-
-The `bucket` field should drive UI severity:
+The normalized bucket should drive UI severity:
 
 - `fail` and `cancel`: failing
 - `pending`: pending
@@ -143,20 +129,23 @@ struct GitHubPRDetail: Decodable {
     let reviewRequests: [GitHubReviewRequest]?
     let mergeStateStatus: String?
     let mergeable: String?
+    let statusCheckRollup: [GitHubStatusCheckRollupRow]?
     let updatedAt: Date?
     let url: URL?
 }
 
-struct GitHubCheckRow: Decodable {
-    let bucket: String?
+struct GitHubStatusCheckRollupRow: Decodable {
+    let typeName: String?
     let completedAt: Date?
-    let description: String?
-    let event: String?
-    let link: URL?
+    let conclusion: String?
+    let context: String?
+    let detailsUrl: URL?
     let name: String?
     let startedAt: Date?
     let state: String?
-    let workflow: String?
+    let status: String?
+    let targetUrl: URL?
+    let workflowName: String?
 }
 ```
 

@@ -11,10 +11,9 @@ The widget should use GitHub CLI as the v1 integration boundary:
 ```sh
 gh search prs --author @me --state open --archived=false --sort updated --order desc --json number,title,url,repository,author,isDraft,updatedAt,createdAt,labels
 gh pr view <url> --json reviewDecision,latestReviews,reviewRequests,statusCheckRollup,mergeStateStatus,mergeable,updatedAt,url
-gh pr checks <url> --json bucket,completedAt,description,event,link,name,startedAt,state,workflow
 ```
 
-The search command discovers open PRs across repositories. The per-PR commands hydrate approval and workflow details for visible rows.
+The search command discovers open PRs across repositories. The per-PR view command hydrates approval and workflow/check rollup details for every returned row.
 
 ## Native App
 

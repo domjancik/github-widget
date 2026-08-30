@@ -20,7 +20,7 @@ Exit criteria:
 - Implement `gh` command runner with timeout.
 - Parse `gh search prs` JSON.
 - Parse `gh pr view <url>` JSON.
-- Parse `gh pr checks <url>` JSON.
+- Normalize check rows from `gh pr view <url>` `statusCheckRollup`.
 - Capture stdout and stderr separately.
 - Normalize auth, network, rate limit, and command failures.
 
@@ -33,7 +33,7 @@ Exit criteria:
 
 - Implement `GitHubPRPoller`.
 - Search every 60 seconds.
-- Hydrate visible PR details and checks.
+- Hydrate every returned PR with review and check rollup detail.
 - Prevent overlapping refresh cycles.
 - Mark snapshots stale after 5 minutes.
 

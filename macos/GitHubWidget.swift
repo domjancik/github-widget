@@ -826,7 +826,6 @@ private enum GitHubPRNormalizer {
     static func normalize(
         searchRows: [GitHubPRSearchRow],
         detailsByURL: [String: GitHubPRDetail],
-        checksByURL: [String: [GitHubCheckRow]],
         failedHydrationURLs: Set<String>
     ) -> [PullRequestSummary] {
         searchRows.compactMap { row in
@@ -837,7 +836,7 @@ private enum GitHubPRNormalizer {
             let urlKey = url.absoluteString
             let repository = row.repository?.nameWithOwner ?? row.repository?.name ?? "unknown/repository"
             let detail = detailsByURL[urlKey]
-            let checks = checksByURL[urlKey] ?? checkRows(from: detail?.statusCheckRollup)
+            let checks = checkRows(from: detail?.statusCheckRollup)
             let checksFailed = failedHydrationURLs.contains(urlKey) && checks == nil
             let updatedAt = detail?.updatedAt ?? row.updatedAt ?? row.createdAt ?? Date.distantPast
 
@@ -1279,11 +1278,9 @@ private final class GitHubPRPoller {
         }
 
         var detailsByURL: [String: GitHubPRDetail] = [:]
-        var checksByURL: [String: [GitHubCheckRow]] = [:]
         var failedHydrationURLs = Set<String>()
-        let hydratedRows = rows.prefix(10)
 
-        for row in hydratedRows {
+        for row in rows {
             guard let url = row.url?.absoluteString else {
                 continue
             }
@@ -1303,28 +1300,11 @@ private final class GitHubPRPoller {
             } else {
                 failedHydrationURLs.insert(url)
             }
-
-            let checks = runGH(arguments: [
-                "pr", "checks", url,
-                "--json", "bucket,completedAt,description,event,link,name,startedAt,state,workflow"
-            ])
-            if checks.exitCode == 0, !checks.timedOut {
-                do {
-                    let parsed = try GitHubWidgetJSON.decoder().decode([GitHubCheckRow].self, from: Data(checks.stdout.utf8))
-                    checksByURL[url] = parsed
-                } catch {
-                    GitHubWidgetLogger.decodeFailure("Decode gh pr checks response", error: error, stdout: checks.stdout)
-                    failedHydrationURLs.insert(url)
-                }
-            } else {
-                failedHydrationURLs.insert(url)
-            }
         }
 
         let pullRequests = GitHubPRNormalizer.normalize(
             searchRows: rows,
             detailsByURL: detailsByURL,
-            checksByURL: checksByURL,
             failedHydrationURLs: failedHydrationURLs
         )
 
@@ -3081,11 +3061,10 @@ private enum SmokeTests {
             let normalizedRows = GitHubPRNormalizer.normalize(
                 searchRows: searchRows,
                 detailsByURL: ["https://github.com/acme/api/pull/123": approved],
-                checksByURL: ["https://github.com/acme/api/pull/123": checks],
                 failedHydrationURLs: []
             )
-            assert(normalizedRows.first?.checks.state == .pending, "normalized row should keep check status", failures: &failures)
-            assert(normalizedRows.first?.workflowChecks.count == 2, "normalized row should keep individual workflow checks", failures: &failures)
+            assert(normalizedRows.first?.checks.state == .missing, "normalized row without rollup should show missing checks", failures: &failures)
+            assert(normalizedRows.first?.workflowChecks.isEmpty == true, "normalized row should not invent workflow checks without rollup data", failures: &failures)
 
             let screenFrame = NSRect(x: 100, y: 50, width: 1440, height: 900)
             let widgetSize = NSSize(width: 430, height: 280)
@@ -3145,6 +3124,35 @@ private enum SmokeTests {
             let rollupSummary = GitHubPRNormalizer.checkSummary(from: rollupChecks)
             assert(rollupChecks?.count == 3, "statusCheckRollup fallback should produce check rows with empty URLs", failures: &failures)
             assert(rollupSummary.state == .pending, "statusCheckRollup fallback should preserve pending state", failures: &failures)
+
+            let rollupSearchRowsJSON = """
+            [
+              {
+                "number": 1,
+                "title": "Use rollup checks",
+                "url": "https://github.com/example/repo/pull/1",
+                "repository": {
+                  "name": "repo",
+                  "nameWithOwner": "example/repo"
+                },
+                "author": {
+                  "login": "octocat"
+                },
+                "isDraft": false,
+                "updatedAt": "2026-08-30T09:31:00Z",
+                "createdAt": "2026-08-30T09:00:00Z",
+                "labels": []
+              }
+            ]
+            """
+            let rollupSearchRows = try decoder.decode([GitHubPRSearchRow].self, from: Data(rollupSearchRowsJSON.utf8))
+            let normalizedRollupRows = GitHubPRNormalizer.normalize(
+                searchRows: rollupSearchRows,
+                detailsByURL: ["https://github.com/example/repo/pull/1": rollupDetail],
+                failedHydrationURLs: []
+            )
+            assert(normalizedRollupRows.first?.checks.state == .pending, "normalized row should use statusCheckRollup for check status", failures: &failures)
+            assert(normalizedRollupRows.first?.workflowChecks.count == 3, "normalized row should expose statusCheckRollup workflow checks", failures: &failures)
 
             let emptyLinkChecksJSON = """
             [

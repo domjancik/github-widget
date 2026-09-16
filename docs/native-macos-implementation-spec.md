@@ -116,6 +116,7 @@ Required:
 - Double-click a PR row to open `url` in the browser.
 - Context menu action `Open PR in Browser` for the selected/hovered PR.
 - Context menu action `Pin PR` / `Unpin PR` for the selected/hovered PR.
+- Single-click the left row rail to pin or unpin that PR.
 - Manual `Refresh`.
 
 Implementation detail: use `NSWorkspace.shared.open(url)` rather than shelling out for browser open.

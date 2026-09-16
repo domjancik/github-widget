@@ -1703,6 +1703,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         widgetView.onOpenPullRequest = { [weak self] pullRequest in
             self?.open(pullRequest)
         }
+        widgetView.onTogglePullRequestPin = { [weak self] pullRequest in
+            self?.togglePin(for: pullRequest)
+        }
         widgetView.onDragFrame = { [weak self] frame, mouseLocation in
             self?.setPanelFrame(frame, mouseLocation: mouseLocation)
         }
@@ -1851,7 +1854,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let pullRequest = widgetView.selectedPullRequest() else {
             return
         }
+        togglePin(for: pullRequest)
+    }
 
+    private func togglePin(for pullRequest: PullRequestSummary) {
         if pinnedPullRequestIDs.contains(pullRequest.stableID) {
             pinnedPullRequestIDs.remove(pullRequest.stableID)
         } else {
@@ -2255,6 +2261,7 @@ private final class GitHubPRView: NSView {
     }
 
     var onOpenPullRequest: ((PullRequestSummary) -> Void)?
+    var onTogglePullRequestPin: ((PullRequestSummary) -> Void)?
     var onDragFrame: ((NSRect, NSPoint) -> Void)?
     var onResizeFrame: ((NSRect, NSPoint) -> Void)?
     var onEndDrag: (() -> Void)?
@@ -2265,6 +2272,7 @@ private final class GitHubPRView: NSView {
     private var selectedIndex: Int?
     private var hoveredIndex: Int?
     private var isResizeHandleHovered = false
+    private var isPinToggleHovered = false
     private var dragStartMouse: NSPoint?
     private var dragStartFrame: NSRect?
     private var resizeStartMouse: NSPoint?
@@ -2338,6 +2346,17 @@ private final class GitHubPRView: NSView {
             resizeStartMouse = NSEvent.mouseLocation
             resizeStartFrame = window.frame
             resizeKeepsRightEdge = point.x < bounds.midX
+            needsDisplay = true
+            return
+        }
+
+        if let pinIndex = pinToggleIndex(at: point) {
+            selectedIndex = pinIndex
+            if event.clickCount == 1 {
+                onTogglePullRequestPin?(displayedPullRequests[pinIndex])
+            }
+            dragStartMouse = nil
+            dragStartFrame = nil
             needsDisplay = true
             return
         }
@@ -2416,12 +2435,16 @@ private final class GitHubPRView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let nextResizeHandleHovered = resizeHandleRect().contains(point)
+        let nextPinToggleHovered = !nextResizeHandleHovered && pinToggleIndex(at: point) != nil
         let nextHoveredIndex = nextResizeHandleHovered ? nil : rowIndex(at: point)
-        if isResizeHandleHovered != nextResizeHandleHovered || hoveredIndex != nextHoveredIndex {
+        if isResizeHandleHovered != nextResizeHandleHovered || isPinToggleHovered != nextPinToggleHovered || hoveredIndex != nextHoveredIndex {
             isResizeHandleHovered = nextResizeHandleHovered
+            isPinToggleHovered = nextPinToggleHovered
             hoveredIndex = nextHoveredIndex
             if nextResizeHandleHovered {
                 NSCursor.resizeUpDown.set()
+            } else if nextPinToggleHovered {
+                NSCursor.pointingHand.set()
             } else {
                 NSCursor.arrow.set()
             }
@@ -2431,6 +2454,7 @@ private final class GitHubPRView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         isResizeHandleHovered = false
+        isPinToggleHovered = false
         hoveredIndex = nil
         NSCursor.arrow.set()
         needsDisplay = true
@@ -2576,10 +2600,13 @@ private final class GitHubPRView: NSView {
         }
 
         let pinned = pinnedPullRequestIDs.contains(pullRequest.stableID)
-        let pinOffset: CGFloat = pinned ? 8 : 0
-        if pinned {
-            drawPinAccent(in: rect, compact: compact)
-        }
+        let pinOffset: CGFloat = 8
+        drawPinAccent(
+            in: rect,
+            compact: compact,
+            pinned: pinned,
+            highlighted: selectedIndex == index || hoveredIndex == index
+        )
 
         let age = RelativeDateTimeFormatter().localizedString(for: pullRequest.updatedAt, relativeTo: Date())
         let repoName = compact ? compactRepositoryName(pullRequest.repository) : pullRequest.repository
@@ -2697,7 +2724,7 @@ private final class GitHubPRView: NSView {
         )
     }
 
-    private func drawPinAccent(in rect: NSRect, compact: Bool) {
+    private func drawPinAccent(in rect: NSRect, compact: Bool, pinned: Bool, highlighted: Bool) {
         let height = compact ? max(10, rect.height - 10) : max(16, rect.height - 12)
         let accentRect = NSRect(
             x: rect.minX + 3,
@@ -2705,7 +2732,10 @@ private final class GitHubPRView: NSView {
             width: 3,
             height: height
         )
-        palette(.blueText).withAlphaComponent(0.82).setFill()
+        let color = pinned
+            ? palette(.blueText).withAlphaComponent(highlighted ? 1.0 : 0.82)
+            : NSColor(calibratedWhite: 1, alpha: highlighted ? 0.30 : 0.10)
+        color.setFill()
         NSBezierPath(roundedRect: accentRect, xRadius: 1.5, yRadius: 1.5).fill()
     }
 
@@ -2791,6 +2821,20 @@ private final class GitHubPRView: NSView {
             return index
         }
         return nil
+    }
+
+    private func pinToggleIndex(at point: NSPoint) -> Int? {
+        guard listViewportRect.contains(point) else {
+            return nil
+        }
+        for (index, rect) in rowRects().enumerated() where pinToggleRect(for: rect).contains(point) {
+            return index
+        }
+        return nil
+    }
+
+    private func pinToggleRect(for rowRect: NSRect) -> NSRect {
+        NSRect(x: rowRect.minX, y: rowRect.minY, width: 16, height: rowRect.height)
     }
 
     private func resizeHandleRect() -> NSRect {

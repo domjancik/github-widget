@@ -26,7 +26,7 @@ The repository includes a small AppKit accessory app:
 - scrollable PR lists when the list exceeds available vertical space
 - cross-repo polling through `gh`
 - approval and requested-review status
-- persisted pinned PRs that stay above the active sort order
+- persisted pinned PRs that stay above the active sort order, toggled from the left row rail
 - related workflow/check status, including per-workflow dots in expanded rows
 - double-click or menu action to open a PR in the browser
 

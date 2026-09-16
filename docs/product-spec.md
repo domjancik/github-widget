@@ -113,7 +113,7 @@ Expanded mode should show at most 3 notable checks per PR: failures first, then 
 - Approval status is visible per PR.
 - Workflow/check status is visible per PR.
 - Double-click or context-menu action opens the PR URL in the browser.
-- Context-menu action pins or unpins the selected PR.
+- Left-row-rail click or context-menu action pins or unpins the selected PR.
 - Missing `gh`, auth failure, rate limit, network errors, and malformed output do not crash the app.
 - The panel supports expanded, compact, and minimal display modes.
 - The panel can be dragged and remains within visible screen bounds.

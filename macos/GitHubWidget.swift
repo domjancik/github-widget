@@ -12,10 +12,13 @@ private enum DefaultsKey {
     static let displayMode = "githubWidget.displayMode"
     static let sortMode = "githubWidget.sortMode"
     static let backgroundOpacity = "githubWidget.backgroundOpacity"
+    static let pinnedPullRequestIDs = "githubWidget.pinnedPullRequestIDs"
     static let positionCorner = "githubWidget.positionCorner"
     static let positionOffsetX = "githubWidget.positionOffsetX"
     static let positionOffsetY = "githubWidget.positionOffsetY"
     static let positionScreen = "githubWidget.positionScreen"
+    static let expandedWidth = "githubWidget.expandedWidth"
+    static let compactWidth = "githubWidget.compactWidth"
     static let expandedHeight = "githubWidget.expandedHeight"
     static let compactHeight = "githubWidget.compactHeight"
     static let pollIntervalSeconds = "githubWidget.pollIntervalSeconds"
@@ -181,15 +184,15 @@ private enum DisplayMode: String, CaseIterable {
     var size: NSSize {
         switch self {
         case .expanded:
-            return NSSize(width: width, height: defaultHeight)
+            return NSSize(width: defaultWidth, height: defaultHeight)
         case .compact:
-            return NSSize(width: width, height: defaultHeight)
+            return NSSize(width: defaultWidth, height: defaultHeight)
         case .minimal:
-            return NSSize(width: width, height: defaultHeight)
+            return NSSize(width: defaultWidth, height: defaultHeight)
         }
     }
 
-    var width: CGFloat {
+    var defaultWidth: CGFloat {
         switch self {
         case .expanded:
             return 430
@@ -197,6 +200,17 @@ private enum DisplayMode: String, CaseIterable {
             return 350
         case .minimal:
             return 148
+        }
+    }
+
+    var minimumWidth: CGFloat {
+        switch self {
+        case .expanded:
+            return 360
+        case .compact:
+            return 280
+        case .minimal:
+            return defaultWidth
         }
     }
 
@@ -222,23 +236,23 @@ private enum DisplayMode: String, CaseIterable {
         }
     }
 
-    var maximumHeight: CGFloat {
-        switch self {
-        case .expanded:
-            return 720
-        case .compact:
-            return 360
-        case .minimal:
-            return defaultHeight
-        }
-    }
-
     var isVerticallyResizable: Bool {
         switch self {
         case .expanded, .compact:
             return true
         case .minimal:
             return false
+        }
+    }
+
+    var widthDefaultsKey: String? {
+        switch self {
+        case .expanded:
+            return DefaultsKey.expandedWidth
+        case .compact:
+            return DefaultsKey.compactWidth
+        case .minimal:
+            return nil
         }
     }
 
@@ -287,6 +301,28 @@ private enum SortMode: String, CaseIterable {
         case .severity:
             return "Sort by Status Severity"
         }
+    }
+}
+
+private enum PullRequestOrdering {
+    static func sorted(
+        _ pullRequests: [PullRequestSummary],
+        sortMode: SortMode,
+        pinnedIDs: Set<String>
+    ) -> [PullRequestSummary] {
+        let normallySorted = GitHubPRNormalizer.sorted(pullRequests, by: sortMode)
+        guard !pinnedIDs.isEmpty else {
+            return normallySorted
+        }
+
+        return normallySorted.enumerated().sorted { left, right in
+            let leftPinned = pinnedIDs.contains(left.element.stableID)
+            let rightPinned = pinnedIDs.contains(right.element.stableID)
+            if leftPinned != rightPinned {
+                return leftPinned
+            }
+            return left.offset < right.offset
+        }.map(\.element)
     }
 }
 
@@ -1619,12 +1655,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var displayMode: DisplayMode
     private var sortMode: SortMode
     private var backgroundOpacity: CGFloat
+    private var pinnedPullRequestIDs: Set<String>
 
     override init() {
         displayMode = DisplayMode(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.displayMode) ?? "") ?? .expanded
         sortMode = SortMode(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.sortMode) ?? "") ?? .activity
 
         backgroundOpacity = CGFloat(Self.loadBackgroundOpacity())
+        pinnedPullRequestIDs = Set(UserDefaults.standard.stringArray(forKey: DefaultsKey.pinnedPullRequestIDs) ?? [])
 
         super.init()
     }
@@ -1650,7 +1688,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         GitHubWidgetLogger.info("Application will terminate.")
-        persistModeHeight()
+        persistModeSize()
         persistPosition()
         poller.stop()
     }
@@ -1660,6 +1698,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let initialSize = size(for: displayMode, screenFrame: screenFrame)
         widgetView.displayMode = displayMode
         widgetView.backgroundOpacity = backgroundOpacity
+        widgetView.pinnedPullRequestIDs = pinnedPullRequestIDs
         widgetView.snapshot = sortedSnapshot()
         widgetView.onOpenPullRequest = { [weak self] pullRequest in
             self?.open(pullRequest)
@@ -1674,7 +1713,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.persistPosition()
         }
         widgetView.onEndResize = { [weak self] in
-            self?.persistModeHeight()
+            self?.persistModeSize()
             self?.persistPosition()
         }
         widgetView.contextMenuProvider = { [weak self] in
@@ -1718,12 +1757,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private func renderSnapshot() {
         widgetView.displayMode = displayMode
         widgetView.backgroundOpacity = backgroundOpacity
+        widgetView.pinnedPullRequestIDs = pinnedPullRequestIDs
         widgetView.snapshot = sortedSnapshot()
     }
 
     private func sortedSnapshot() -> PullRequestSnapshot {
         var snapshot = currentSnapshot
-        snapshot.pullRequests = GitHubPRNormalizer.sorted(snapshot.pullRequests, by: sortMode)
+        snapshot.pullRequests = PullRequestOrdering.sorted(
+            snapshot.pullRequests,
+            sortMode: sortMode,
+            pinnedIDs: pinnedPullRequestIDs
+        )
         return snapshot
     }
 
@@ -1767,9 +1811,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let selectedPullRequest = widgetView.selectedPullRequest()
+        let isSelectedPinned = selectedPullRequest.map { pinnedPullRequestIDs.contains($0.stableID) } ?? false
+        let pin = NSMenuItem(title: isSelectedPinned ? "Unpin PR" : "Pin PR", action: #selector(toggleSelectedPullRequestPin), keyEquivalent: "p")
+        pin.target = self
+        pin.state = isSelectedPinned ? .on : .off
+        pin.isEnabled = selectedPullRequest != nil
+        menu.addItem(pin)
+
         let open = NSMenuItem(title: "Open PR in Browser", action: #selector(openSelectedPullRequest), keyEquivalent: "o")
         open.target = self
-        open.isEnabled = widgetView.selectedPullRequest() != nil
+        open.isEnabled = selectedPullRequest != nil
         menu.addItem(open)
 
         let diagnostics = NSMenuItem(title: "Reveal Diagnostics", action: #selector(revealDiagnostics), keyEquivalent: "")
@@ -1795,6 +1847,26 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         poller.refresh()
     }
 
+    @objc private func toggleSelectedPullRequestPin() {
+        guard let pullRequest = widgetView.selectedPullRequest() else {
+            return
+        }
+
+        if pinnedPullRequestIDs.contains(pullRequest.stableID) {
+            pinnedPullRequestIDs.remove(pullRequest.stableID)
+        } else {
+            pinnedPullRequestIDs.insert(pullRequest.stableID)
+        }
+        persistPinnedPullRequestIDs()
+        renderSnapshot()
+        widgetView.selectPullRequest(stableID: pullRequest.stableID)
+    }
+
+    private func persistPinnedPullRequestIDs() {
+        defaults.set(Array(pinnedPullRequestIDs).sorted(), forKey: DefaultsKey.pinnedPullRequestIDs)
+        defaults.synchronize()
+    }
+
     @objc private func setDisplayModeFromMenu(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String,
               let mode = DisplayMode(rawValue: rawValue),
@@ -1802,7 +1874,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        persistModeHeight()
+        persistModeSize()
         displayMode = mode
         defaults.set(mode.rawValue, forKey: DefaultsKey.displayMode)
 
@@ -1905,10 +1977,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let screenFrame = screen(for: panel.frame)?.visibleFrame ?? preferredScreenFrame()
-        let frame = clamped(constrainedVerticalFrame(panel.frame, for: displayMode, screenFrame: screenFrame))
+        let frame = clamped(constrainedFrame(panel.frame, for: displayMode, screenFrame: screenFrame))
         widgetView.frame = NSRect(origin: .zero, size: frame.size)
         panel.setFrame(frame, display: true, animate: false)
-        persistModeHeight()
+        persistModeSize()
         persistPosition()
     }
 
@@ -1931,7 +2003,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let screenFrame = dragTargetScreen(for: requestedFrame, mouseLocation: mouseLocation)?.visibleFrame
             ?? screen(for: requestedFrame)?.visibleFrame
             ?? preferredScreenFrame()
-        let constrained = constrainedVerticalFrame(requestedFrame, for: displayMode, screenFrame: screenFrame)
+        let constrained = constrainedFrame(requestedFrame, for: displayMode, screenFrame: screenFrame)
         let frame = clamped(constrained, mouseLocation: mouseLocation)
         panel.setFrame(frame, display: true, animate: false)
         widgetView.frame = NSRect(origin: .zero, size: frame.size)
@@ -1951,7 +2023,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func size(for mode: DisplayMode, screenFrame: NSRect) -> NSSize {
-        NSSize(width: mode.width, height: savedHeight(for: mode, screenFrame: screenFrame))
+        NSSize(
+            width: savedWidth(for: mode, screenFrame: screenFrame),
+            height: savedHeight(for: mode, screenFrame: screenFrame)
+        )
+    }
+
+    private func savedWidth(for mode: DisplayMode, screenFrame: NSRect) -> CGFloat {
+        guard let key = mode.widthDefaultsKey,
+              defaults.object(forKey: key) != nil else {
+            return constrainedWidth(mode.defaultWidth, for: mode, screenFrame: screenFrame)
+        }
+        return constrainedWidth(CGFloat(defaults.double(forKey: key)), for: mode, screenFrame: screenFrame)
     }
 
     private func savedHeight(for mode: DisplayMode, screenFrame: NSRect) -> CGFloat {
@@ -1962,13 +2045,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         return constrainedHeight(CGFloat(defaults.double(forKey: key)), for: mode, screenFrame: screenFrame)
     }
 
+    private func constrainedWidth(_ width: CGFloat, for mode: DisplayMode, screenFrame: NSRect) -> CGFloat {
+        guard mode.isVerticallyResizable else {
+            return mode.defaultWidth
+        }
+        let screenMaximum = max(mode.minimumWidth, screenFrame.width - 24)
+        return clampCGFloat(width, min: mode.minimumWidth, max: screenMaximum)
+    }
+
     private func constrainedHeight(_ height: CGFloat, for mode: DisplayMode, screenFrame: NSRect) -> CGFloat {
         guard mode.isVerticallyResizable else {
             return mode.defaultHeight
         }
         let screenMaximum = max(mode.minimumHeight, screenFrame.height - 24)
-        let maximum = min(mode.maximumHeight, screenMaximum)
-        return clampCGFloat(height, min: mode.minimumHeight, max: maximum)
+        return clampCGFloat(height, min: mode.minimumHeight, max: screenMaximum)
     }
 
     private func clampCGFloat(_ value: CGFloat, min minimum: CGFloat, max maximum: CGFloat) -> CGFloat {
@@ -1978,28 +2068,35 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         return Swift.min(Swift.max(value, minimum), maximum)
     }
 
-    private func constrainedVerticalFrame(_ frame: NSRect, for mode: DisplayMode, screenFrame: NSRect) -> NSRect {
+    private func constrainedFrame(_ frame: NSRect, for mode: DisplayMode, screenFrame: NSRect) -> NSRect {
         guard mode.isVerticallyResizable else {
-            let size = NSSize(width: mode.width, height: mode.defaultHeight)
+            let size = NSSize(width: mode.defaultWidth, height: mode.defaultHeight)
             return NSRect(origin: frame.origin, size: size)
         }
 
+        let width = constrainedWidth(frame.width, for: mode, screenFrame: screenFrame)
         let height = constrainedHeight(frame.height, for: mode, screenFrame: screenFrame)
         return NSRect(
             x: frame.minX,
             y: frame.maxY - height,
-            width: mode.width,
+            width: width,
             height: height
         )
     }
 
-    private func persistModeHeight() {
-        guard let panel, let key = displayMode.heightDefaultsKey else {
+    private func persistModeSize() {
+        guard let panel else {
             return
         }
         let screenFrame = screen(for: panel.frame)?.visibleFrame ?? preferredScreenFrame()
-        let height = constrainedHeight(panel.frame.height, for: displayMode, screenFrame: screenFrame)
-        defaults.set(Double(height), forKey: key)
+        if let key = displayMode.widthDefaultsKey {
+            let width = constrainedWidth(panel.frame.width, for: displayMode, screenFrame: screenFrame)
+            defaults.set(Double(width), forKey: key)
+        }
+        if let key = displayMode.heightDefaultsKey {
+            let height = constrainedHeight(panel.frame.height, for: displayMode, screenFrame: screenFrame)
+            defaults.set(Double(height), forKey: key)
+        }
         defaults.synchronize()
     }
 
@@ -2153,6 +2250,10 @@ private final class GitHubPRView: NSView {
         didSet { needsDisplay = true }
     }
 
+    var pinnedPullRequestIDs: Set<String> = [] {
+        didSet { needsDisplay = true }
+    }
+
     var onOpenPullRequest: ((PullRequestSummary) -> Void)?
     var onDragFrame: ((NSRect, NSPoint) -> Void)?
     var onResizeFrame: ((NSRect, NSPoint) -> Void)?
@@ -2168,6 +2269,7 @@ private final class GitHubPRView: NSView {
     private var dragStartFrame: NSRect?
     private var resizeStartMouse: NSPoint?
     private var resizeStartFrame: NSRect?
+    private var resizeKeepsRightEdge = false
     private var listScrollOffset: CGFloat = 0
     private var listViewportRect = NSRect.zero
     private var listContentHeight: CGFloat = 0
@@ -2189,6 +2291,11 @@ private final class GitHubPRView: NSView {
             return nil
         }
         return displayedPullRequests[selectedIndex]
+    }
+
+    func selectPullRequest(stableID: String) {
+        selectedIndex = displayedPullRequests.firstIndex { $0.stableID == stableID }
+        needsDisplay = true
     }
 
     override func updateTrackingAreas() {
@@ -2230,6 +2337,7 @@ private final class GitHubPRView: NSView {
             selectedIndex = nil
             resizeStartMouse = NSEvent.mouseLocation
             resizeStartFrame = window.frame
+            resizeKeepsRightEdge = point.x < bounds.midX
             needsDisplay = true
             return
         }
@@ -2251,11 +2359,15 @@ private final class GitHubPRView: NSView {
         if let resizeStartMouse, let resizeStartFrame {
             let currentPoint = NSEvent.mouseLocation
             let deltaY = currentPoint.y - resizeStartMouse.y
+            let deltaX = currentPoint.x - resizeStartMouse.x
             let nextHeight = resizeStartFrame.height - deltaY
+            let nextWidth = resizeKeepsRightEdge
+                ? resizeStartFrame.width - deltaX
+                : resizeStartFrame.width + deltaX
             let nextFrame = NSRect(
-                x: resizeStartFrame.minX,
+                x: resizeKeepsRightEdge ? resizeStartFrame.maxX - nextWidth : resizeStartFrame.minX,
                 y: resizeStartFrame.maxY - nextHeight,
-                width: resizeStartFrame.width,
+                width: nextWidth,
                 height: nextHeight
             )
             onResizeFrame?(nextFrame, currentPoint)
@@ -2283,6 +2395,7 @@ private final class GitHubPRView: NSView {
         }
         resizeStartMouse = nil
         resizeStartFrame = nil
+        resizeKeepsRightEdge = false
         dragStartMouse = nil
         dragStartFrame = nil
     }
@@ -2462,6 +2575,12 @@ private final class GitHubPRView: NSView {
             NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
         }
 
+        let pinned = pinnedPullRequestIDs.contains(pullRequest.stableID)
+        let pinOffset: CGFloat = pinned ? 8 : 0
+        if pinned {
+            drawPinAccent(in: rect, compact: compact)
+        }
+
         let age = RelativeDateTimeFormatter().localizedString(for: pullRequest.updatedAt, relativeTo: Date())
         let repoName = compact ? compactRepositoryName(pullRequest.repository) : pullRequest.repository
         let meta = compact ? "\(repoName)#\(pullRequest.number)" : "\(repoName) #\(pullRequest.number)   \(age)"
@@ -2490,7 +2609,7 @@ private final class GitHubPRView: NSView {
 
             drawText(
                 meta,
-                in: NSRect(x: rect.minX + 6, y: rect.minY + 4, width: max(32, approvalRect.minX - rect.minX - 10), height: 15),
+                in: NSRect(x: rect.minX + 6 + pinOffset, y: rect.minY + 4, width: max(32, approvalRect.minX - rect.minX - 10 - pinOffset), height: 15),
                 font: monospacedMetadataFont(ofSize: 10, weight: .medium),
                 color: NSColor(calibratedWhite: 1, alpha: 0.82),
                 alignment: .left
@@ -2505,7 +2624,7 @@ private final class GitHubPRView: NSView {
 
         let metaFont = monospacedMetadataFont(ofSize: 10, weight: .medium)
         let metaColor = NSColor(calibratedWhite: 1, alpha: 0.52)
-        let metaRect = NSRect(x: rect.minX + 8, y: rect.minY + 4, width: textWidth, height: 13)
+        let metaRect = NSRect(x: rect.minX + 8 + pinOffset, y: rect.minY + 4, width: max(32, textWidth - pinOffset), height: 13)
         let numberText = "#\(pullRequest.number)"
         let numberWidth = ceil(estimatedTextWidth(numberText, font: metaFont)) + 4
         let measuredAgeWidth = min(max(46, ceil(estimatedTextWidth(age, font: metaFont)) + 2), 88)
@@ -2571,11 +2690,23 @@ private final class GitHubPRView: NSView {
 
         drawText(
             pullRequest.isDraft ? "Draft: \(pullRequest.title)" : pullRequest.title,
-            in: NSRect(x: rect.minX + 8, y: rect.minY + 18, width: textWidth, height: 15),
+            in: NSRect(x: rect.minX + 8 + pinOffset, y: rect.minY + 18, width: max(32, textWidth - pinOffset), height: 15),
             font: .systemFont(ofSize: 12, weight: .medium),
             color: NSColor(calibratedWhite: 1, alpha: pullRequest.isDraft ? 0.62 : 0.88),
             alignment: .left
         )
+    }
+
+    private func drawPinAccent(in rect: NSRect, compact: Bool) {
+        let height = compact ? max(10, rect.height - 10) : max(16, rect.height - 12)
+        let accentRect = NSRect(
+            x: rect.minX + 3,
+            y: rect.midY - height / 2,
+            width: 3,
+            height: height
+        )
+        palette(.blueText).withAlphaComponent(0.82).setFill()
+        NSBezierPath(roundedRect: accentRect, xRadius: 1.5, yRadius: 1.5).fill()
     }
 
     private func drawEmptyState(in rect: NSRect) {
@@ -3057,6 +3188,12 @@ private enum SmokeTests {
 
             let normalized = try FixtureLoader.normalizedSnapshot()
             assert(normalized.pullRequests.count == 2, "normalized fixture should contain two PRs", failures: &failures)
+            let pinnedRows = PullRequestOrdering.sorted(
+                normalized.pullRequests,
+                sortMode: .activity,
+                pinnedIDs: ["acme/web#77"]
+            )
+            assert(pinnedRows.first?.stableID == "acme/web#77", "pinned PR should sort before normal activity order", failures: &failures)
 
             let normalizedRows = GitHubPRNormalizer.normalize(
                 searchRows: searchRows,

@@ -17,7 +17,8 @@ Build a native macOS floating widget that shows the authenticated user's open pu
 3. A PR that needs review or has changes requested is easy to spot.
 4. A PR with all checks passing and approval is marked ready.
 5. The user opens a PR in the browser from the widget.
-6. GitHub CLI auth or network failures produce readable widget states.
+6. The user pins active PRs so they remain above the active sort order.
+7. GitHub CLI auth or network failures produce readable widget states.
 
 ## Non-Goals
 
@@ -34,16 +35,16 @@ Build a native macOS floating widget that shows the authenticated user's open pu
 Default first-run mode.
 
 - Shows active `gh` account/host when available.
-- Shows top 6 open PRs by last activity.
+- Shows a scrollable list of open PRs by last activity.
 - Shows repository, PR number, title, updated time, approval status, and check summary.
-- Shows details for selected PR: latest review decision and notable failed/pending checks.
+- Shows workflow/check dots and status chips for each PR.
 
 ### Compact
 
 For always-visible work tracking.
 
 - Shows aggregate counts: open, failing, pending, needs review, ready.
-- Shows top 3 recently updated PR rows.
+- Shows a dense scrollable list of recently updated PR rows.
 - Uses concise status chips/icons.
 
 ### Minimal
@@ -63,6 +64,8 @@ Additional sort options can be local:
 - Check status severity
 - Approval status severity
 - Repository/name
+
+Pinned PRs are persisted locally by `repository#number` and displayed before unpinned PRs while preserving the active sort order within each group.
 
 ## Approval UX
 
@@ -110,7 +113,9 @@ Expanded mode should show at most 3 notable checks per PR: failures first, then 
 - Approval status is visible per PR.
 - Workflow/check status is visible per PR.
 - Double-click or context-menu action opens the PR URL in the browser.
+- Context-menu action pins or unpins the selected PR.
 - Missing `gh`, auth failure, rate limit, network errors, and malformed output do not crash the app.
 - The panel supports expanded, compact, and minimal display modes.
 - The panel can be dragged and remains within visible screen bounds.
+- Expanded and compact modes support horizontal and vertical resizing.
 - The implementation includes fixtures for parser and UI tests.

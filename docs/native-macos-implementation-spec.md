@@ -105,7 +105,7 @@ Initial sizes:
 - compact: `350 x 118`
 - minimal: `148 x 38`
 
-Expanded and compact modes support vertical resizing through a bottom-edge handle. Width remains fixed per mode, and minimal mode remains fixed-size.
+Expanded and compact modes support horizontal and vertical resizing through the bottom-edge handle. Width and height persist per mode. Height is constrained by the visible screen instead of a mode-specific maximum. Minimal mode remains fixed-size.
 
 Expanded and compact modes should show as many rows as fit in the current height and allow scrolling for overflow. Minimal mode should show aggregate counts only.
 
@@ -115,6 +115,7 @@ Required:
 
 - Double-click a PR row to open `url` in the browser.
 - Context menu action `Open PR in Browser` for the selected/hovered PR.
+- Context menu action `Pin PR` / `Unpin PR` for the selected/hovered PR.
 - Manual `Refresh`.
 
 Implementation detail: use `NSWorkspace.shared.open(url)` rather than shelling out for browser open.
@@ -130,6 +131,7 @@ Required:
 - `Sort by Last Activity`
 - `Sort by Status Severity`
 - `Transparency`
+- `Pin PR` / `Unpin PR`
 - `Open PR in Browser`
 - `Reveal Diagnostics`
 - `Reveal Log File`

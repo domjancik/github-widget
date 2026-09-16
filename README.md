@@ -22,10 +22,11 @@ The repository includes a small AppKit accessory app:
 - borderless always-on-top panel
 - drag-to-position with screen-safe clamping
 - expanded, compact, and minimal display modes
-- vertical resizing in expanded and compact modes
+- horizontal and vertical resizing in expanded and compact modes
 - scrollable PR lists when the list exceeds available vertical space
 - cross-repo polling through `gh`
 - approval and requested-review status
+- persisted pinned PRs that stay above the active sort order
 - related workflow/check status, including per-workflow dots in expanded rows
 - double-click or menu action to open a PR in the browser
 

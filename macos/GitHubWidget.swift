@@ -326,6 +326,12 @@ private enum PullRequestOrdering {
     }
 }
 
+private enum PinStore {
+    static func prunedPins(_ pinnedIDs: Set<String>, keeping openIDs: Set<String>) -> Set<String> {
+        pinnedIDs.intersection(openIDs)
+    }
+}
+
 private enum AppState: String, Codable {
     case loading
     case ready
@@ -1673,8 +1679,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         createPanel()
 
         poller.onSnapshot = { [weak self] snapshot in
-            self?.currentSnapshot = snapshot
-            self?.renderSnapshot()
+            guard let self else {
+                return
+            }
+            self.currentSnapshot = snapshot
+            self.prunePinnedPullRequestsIfNeeded(for: snapshot)
+            self.renderSnapshot()
         }
         poller.start()
 
@@ -1871,6 +1881,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private func persistPinnedPullRequestIDs() {
         defaults.set(Array(pinnedPullRequestIDs).sorted(), forKey: DefaultsKey.pinnedPullRequestIDs)
         defaults.synchronize()
+    }
+
+    private func prunePinnedPullRequestsIfNeeded(for snapshot: PullRequestSnapshot) {
+        guard snapshot.state == .ready || snapshot.state == .partial || snapshot.state == .empty else {
+            return
+        }
+        let openIDs = Set(snapshot.pullRequests.map(\.stableID))
+        let pruned = PinStore.prunedPins(pinnedPullRequestIDs, keeping: openIDs)
+        guard pruned != pinnedPullRequestIDs else {
+            return
+        }
+        pinnedPullRequestIDs = pruned
+        persistPinnedPullRequestIDs()
     }
 
     @objc private func setDisplayModeFromMenu(_ sender: NSMenuItem) {
@@ -3238,6 +3261,11 @@ private enum SmokeTests {
                 pinnedIDs: ["acme/web#77"]
             )
             assert(pinnedRows.first?.stableID == "acme/web#77", "pinned PR should sort before normal activity order", failures: &failures)
+            let prunedPins = PinStore.prunedPins(
+                ["acme/api#123", "acme/web#77", "acme/closed#9"],
+                keeping: Set(normalized.pullRequests.map(\.stableID))
+            )
+            assert(prunedPins == ["acme/api#123", "acme/web#77"], "pin pruning should remove PRs absent from successful snapshots", failures: &failures)
 
             let normalizedRows = GitHubPRNormalizer.normalize(
                 searchRows: searchRows,

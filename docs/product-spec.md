@@ -65,7 +65,7 @@ Additional sort options can be local:
 - Approval status severity
 - Repository/name
 
-Pinned PRs are persisted locally by `repository#number` and displayed before unpinned PRs while preserving the active sort order within each group.
+Pinned PRs are persisted locally by `repository#number` and displayed before unpinned PRs while preserving the active sort order within each group. Successful refreshes prune pins that are no longer present in the open PR snapshot.
 
 ## Approval UX
 

@@ -119,6 +119,8 @@ Required:
 - Single-click the left row rail to pin or unpin that PR.
 - Manual `Refresh`.
 
+Pinned PR IDs are persisted locally and pruned after successful `ready`, `partial`, or `empty` snapshots so closed/merged PRs do not accumulate in preferences. Failed snapshots must not prune pins.
+
 Implementation detail: use `NSWorkspace.shared.open(url)` rather than shelling out for browser open.
 
 ## Context Menu

@@ -10,6 +10,7 @@ private func githubWidgetSignalHandler(_ signalNumber: Int32) {
 
 private enum DefaultsKey {
     static let displayMode = "githubWidget.displayMode"
+    static let standardWindow = "githubWidget.standardWindow"
     static let sortMode = "githubWidget.sortMode"
     static let backgroundOpacity = "githubWidget.backgroundOpacity"
     static let pinnedPullRequestIDs = "githubWidget.pinnedPullRequestIDs"
@@ -906,14 +907,14 @@ private enum GitHubPRNormalizer {
 
         // GitHub's aggregate reviewDecision is canonical when present. A PR can
         // be approved while stale reviewRequests remain in the payload.
-        switch detail.reviewDecision?.uppercased() {
+        switch detail.reviewDecision?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
         case "APPROVED":
             return .approved
         case "CHANGES_REQUESTED":
             return .changesRequested
         case "REVIEW_REQUIRED":
             return .reviewRequired
-        case nil:
+        case nil, "":
             break
         default:
             return .unknown
@@ -921,6 +922,10 @@ private enum GitHubPRNormalizer {
 
         if detail.latestReviews?.contains(where: { ($0.state ?? "").uppercased() == "CHANGES_REQUESTED" }) == true {
             return .changesRequested
+        }
+
+        if detail.latestReviews?.contains(where: { ($0.state ?? "").uppercased() == "APPROVED" }) == true {
+            return .approved
         }
 
         if detail.reviewRequests?.isEmpty == false {
@@ -1651,12 +1656,13 @@ private enum WindowPositioning {
     }
 }
 
-private final class AppDelegate: NSObject, NSApplicationDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let defaults = UserDefaults.standard
     private let widgetView = GitHubPRView()
     private let poller = GitHubPRPoller()
 
-    private var panel: WidgetPanel?
+    private var panel: NSWindow?
+    private var standardWindow = UserDefaults.standard.bool(forKey: DefaultsKey.standardWindow)
     private var currentSnapshot = PullRequestSnapshot(state: .loading, updatedAt: Date())
     private var displayMode: DisplayMode
     private var sortMode: SortMode
@@ -1675,7 +1681,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         GitHubWidgetLogger.info("Application did finish launching.")
-        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.setActivationPolicy(standardWindow ? .regular : .accessory)
         createPanel()
 
         poller.onSnapshot = { [weak self] snapshot in
@@ -1707,6 +1713,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let screenFrame = preferredScreenFrame()
         let initialSize = size(for: displayMode, screenFrame: screenFrame)
         widgetView.displayMode = displayMode
+        widgetView.standardWindow = standardWindow
         widgetView.backgroundOpacity = backgroundOpacity
         widgetView.pinnedPullRequestIDs = pinnedPullRequestIDs
         widgetView.snapshot = sortedSnapshot()
@@ -1733,7 +1740,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.makeContextMenu()
         }
 
-        let panel = WidgetPanel(
+        let panel: NSWindow = standardWindow ? NSWindow(
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        ) : WidgetPanel(
             contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -1744,13 +1756,23 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.worksWhenModal = true
-        panel.level = configuredWindowLevel()
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        if let floatingPanel = panel as? NSPanel {
+            floatingPanel.hidesOnDeactivate = false
+            floatingPanel.worksWhenModal = true
+        }
+        panel.level = standardWindow ? .normal : configuredWindowLevel()
+        panel.collectionBehavior = standardWindow ? [.fullScreenPrimary] : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.delegate = self
+        panel.contentMinSize = NSSize(width: 350, height: 82)
         widgetView.frame = NSRect(origin: .zero, size: initialSize)
+        widgetView.autoresizingMask = [.width, .height]
         panel.contentView = widgetView
-        panel.setFrame(restoredFrame(for: initialSize, screenFrame: screenFrame), display: true)
+        if standardWindow {
+            if !panel.setFrameUsingName("GitHubWidgetStandardWindow") { panel.center() }
+            panel.setFrameAutosaveName("GitHubWidgetStandardWindow")
+        } else {
+            panel.setFrame(restoredFrame(for: initialSize, screenFrame: screenFrame), display: true)
+        }
         panel.orderFrontRegardless()
         panel.makeKey()
         self.panel = panel
@@ -1786,6 +1808,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu(title: "GitHub Widget")
+        let windowMode = NSMenuItem(title: "Standard Window", action: #selector(toggleWindowMode), keyEquivalent: "")
+        windowMode.target = self
+        windowMode.state = standardWindow ? .on : .off
+        menu.addItem(windowMode)
+        menu.addItem(.separator())
 
         let refresh = NSMenuItem(title: "Refresh", action: #selector(refreshNow), keyEquivalent: "r")
         refresh.target = self
@@ -1860,6 +1887,24 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         poller.refresh()
     }
 
+    @objc private func toggleWindowMode() {
+        persistModeSize()
+        if !standardWindow { persistPosition() }
+        panel?.delegate = nil
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel?.close()
+        standardWindow.toggle()
+        defaults.set(standardWindow, forKey: DefaultsKey.standardWindow)
+        NSApplication.shared.setActivationPolicy(standardWindow ? .regular : .accessory)
+        createPanel()
+        if standardWindow { NSApplication.shared.activate(ignoringOtherApps: true) }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if standardWindow { NSApplication.shared.terminate(nil) }
+    }
+
     @objc private func toggleSelectedPullRequestPin() {
         guard let pullRequest = widgetView.selectedPullRequest() else {
             return
@@ -1906,6 +1951,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         persistModeSize()
         displayMode = mode
         defaults.set(mode.rawValue, forKey: DefaultsKey.displayMode)
+
+        if standardWindow {
+            renderSnapshot()
+            return
+        }
 
         let oldFrame = panel.frame
         let corner = nearestCorner(for: oldFrame)
@@ -2002,6 +2052,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func screenParametersChanged() {
+        guard !standardWindow else { return }
         guard let panel else {
             return
         }
@@ -2114,6 +2165,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func persistModeSize() {
+        guard !standardWindow else { return }
         guard let panel else {
             return
         }
@@ -2156,6 +2208,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func persistPosition() {
+        guard !standardWindow else { return }
         guard let panel else {
             return
         }
@@ -2284,6 +2337,7 @@ private final class GitHubPRView: NSView {
     }
 
     var onOpenPullRequest: ((PullRequestSummary) -> Void)?
+    var standardWindow = false
     var onTogglePullRequestPin: ((PullRequestSummary) -> Void)?
     var onDragFrame: ((NSRect, NSPoint) -> Void)?
     var onResizeFrame: ((NSRect, NSPoint) -> Void)?
@@ -2385,8 +2439,8 @@ private final class GitHubPRView: NSView {
         }
 
         selectedIndex = rowIndex(at: point)
-        dragStartMouse = NSEvent.mouseLocation
-        dragStartFrame = window?.frame
+        dragStartMouse = standardWindow ? nil : NSEvent.mouseLocation
+        dragStartFrame = standardWindow ? nil : window?.frame
 
         if event.clickCount >= 2, let pullRequest = selectedPullRequest() {
             onOpenPullRequest?(pullRequest)
@@ -2501,7 +2555,7 @@ private final class GitHubPRView: NSView {
     }
 
     private func drawResizeHandle() {
-        guard displayMode.isVerticallyResizable else {
+        guard !standardWindow, displayMode.isVerticallyResizable else {
             return
         }
 
@@ -2861,7 +2915,7 @@ private final class GitHubPRView: NSView {
     }
 
     private func resizeHandleRect() -> NSRect {
-        guard displayMode.isVerticallyResizable else {
+        guard !standardWindow, displayMode.isVerticallyResizable else {
             return .zero
         }
         return NSRect(x: 0, y: max(0, bounds.maxY - 12), width: bounds.width, height: 12)
@@ -3082,7 +3136,7 @@ private final class GitHubPRView: NSView {
 
     private func chipWidth(for value: String, fontSize: CGFloat) -> CGFloat {
         let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
-        let width = estimatedTextWidth(value, font: font) + 12
+        let width = (value as NSString).size(withAttributes: [.font: font]).width + 16
         return min(max(42, ceil(width)), 88)
     }
 
@@ -3217,6 +3271,15 @@ private enum SmokeTests {
 
             let approved = try decoder.decode(GitHubPRDetail.self, from: FixtureLoader.data(named: "gh-pr-view-approved.sample.json"))
             assert(GitHubPRNormalizer.approvalStatus(from: approved) == .approved, "approved detail should normalize to approved", failures: &failures)
+            for decision in ["", "   "] {
+                let data = try JSONSerialization.data(withJSONObject: [
+                    "reviewDecision": decision,
+                    "latestReviews": [["state": "APPROVED"]],
+                    "reviewRequests": []
+                ])
+                let detail = try decoder.decode(GitHubPRDetail.self, from: data)
+                assert(GitHubPRNormalizer.approvalStatus(from: detail) == .approved, "empty aggregate decision should use approved review", failures: &failures)
+            }
 
             let approvedWithRequestsJSON = """
             {
@@ -3483,6 +3546,29 @@ private extension String {
     var nilIfEmpty: String? {
         isEmpty ? nil : self
     }
+}
+
+if let index = CommandLine.arguments.firstIndex(of: "--screenshots"), CommandLine.arguments.indices.contains(index + 1) {
+    _ = NSApplication.shared
+    let directory = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for (name, mode, standard) in [("expanded", DisplayMode.expanded, false), ("compact", .compact, false), ("standard-window", .expanded, true)] {
+        let view = GitHubPRView(frame: NSRect(x: 0, y: 0, width: mode == .expanded ? 640 : 460, height: mode == .expanded ? 200 : 130))
+        view.displayMode = mode
+        view.standardWindow = standard
+        view.backgroundOpacity = 1
+        view.snapshot = try FixtureLoader.normalizedSnapshot()
+        view.pinnedPullRequestIDs = ["acme/api#123"]
+        let window = NSWindow(contentRect: view.bounds, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "GitHub Widget"
+        if standard { window.contentView = view }
+        let captureView = standard ? view.superview! : view
+        captureView.layoutSubtreeIfNeeded()
+        let bitmap = captureView.bitmapImageRepForCachingDisplay(in: captureView.bounds)!
+        captureView.cacheDisplay(in: captureView.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent("\(name).png"))
+    }
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--smoke-test") {

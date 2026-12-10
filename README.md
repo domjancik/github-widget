@@ -17,6 +17,26 @@ The search command discovers open PRs across repositories. The per-PR view comma
 
 ## Native App
 
+Right-click the widget and enable **Standard Window** to use a titled, resizable macOS window with a Dock entry. This mode lets window managers manage its position and size. The selection persists across restarts. Disable **Standard Window** to return to the floating widget.
+
+## Screenshots
+
+Screenshots use bundled sample PRs.
+
+### Expanded
+
+![Expanded view with a pinned PR and workflow status dots](docs/screenshots/expanded.png)
+
+### Compact
+
+![Compact view with approval and check status](docs/screenshots/compact.png)
+
+### Standard Window
+
+![Standard macOS window with native title bar](docs/screenshots/standard-window.png)
+
+## Widget Features
+
 The repository includes a small AppKit accessory app:
 
 - borderless always-on-top panel

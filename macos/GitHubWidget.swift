@@ -11,6 +11,7 @@ private func githubWidgetSignalHandler(_ signalNumber: Int32) {
 private enum DefaultsKey {
     static let displayMode = "githubWidget.displayMode"
     static let standardWindow = "githubWidget.standardWindow"
+    static let fontScale = "githubWidget.fontScale"
     static let sortMode = "githubWidget.sortMode"
     static let backgroundOpacity = "githubWidget.backgroundOpacity"
     static let pinnedPullRequestIDs = "githubWidget.pinnedPullRequestIDs"
@@ -1711,9 +1712,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func createPanel() {
         let screenFrame = preferredScreenFrame()
-        let initialSize = size(for: displayMode, screenFrame: screenFrame)
+        var initialSize = size(for: displayMode, screenFrame: screenFrame)
         widgetView.displayMode = displayMode
         widgetView.standardWindow = standardWindow
+        let savedFontScale = defaults.double(forKey: DefaultsKey.fontScale)
+        widgetView.fontScale = savedFontScale > 0 ? min(2, max(0.8, savedFontScale)) : 1
+        initialSize.width = max(initialSize.width, displayMode.minimumWidth * widgetView.fontScale)
+        initialSize.height = max(initialSize.height, displayMode.minimumHeight * widgetView.fontScale)
         widgetView.backgroundOpacity = backgroundOpacity
         widgetView.pinnedPullRequestIDs = pinnedPullRequestIDs
         widgetView.snapshot = sortedSnapshot()
@@ -1763,7 +1768,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         panel.level = standardWindow ? .normal : configuredWindowLevel()
         panel.collectionBehavior = standardWindow ? [.fullScreenPrimary] : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.delegate = self
-        panel.contentMinSize = NSSize(width: 350, height: 82)
+        panel.contentMinSize = NSSize(width: displayMode.minimumWidth * widgetView.fontScale, height: displayMode.minimumHeight * widgetView.fontScale)
         widgetView.frame = NSRect(origin: .zero, size: initialSize)
         widgetView.autoresizingMask = [.width, .height]
         panel.contentView = widgetView
@@ -1812,6 +1817,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         windowMode.target = self
         windowMode.state = standardWindow ? .on : .off
         menu.addItem(windowMode)
+        let fontSize = NSMenuItem(title: "Font Size", action: nil, keyEquivalent: "")
+        let fontMenu = NSMenu(title: "Font Size")
+        for percent in [80, 90, 100, 110, 125, 150, 175, 200] {
+            let item = NSMenuItem(title: "\(percent)%", action: #selector(setFontSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = Double(percent) / 100
+            item.state = abs(widgetView.fontScale - CGFloat(percent) / 100) < 0.001 ? .on : .off
+            fontMenu.addItem(item)
+        }
+        fontSize.submenu = fontMenu
+        menu.addItem(fontSize)
         menu.addItem(.separator())
 
         let refresh = NSMenuItem(title: "Refresh", action: #selector(refreshNow), keyEquivalent: "r")
@@ -1887,6 +1903,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         poller.refresh()
     }
 
+    @objc private func setFontSize(_ sender: NSMenuItem) {
+        guard let scale = sender.representedObject as? Double else { return }
+        defaults.set(scale, forKey: DefaultsKey.fontScale)
+        widgetView.fontScale = CGFloat(scale)
+        guard let panel else { return }
+        panel.contentMinSize = NSSize(width: displayMode.minimumWidth * scale, height: displayMode.minimumHeight * scale)
+        let contentSize = panel.contentLayoutRect.size
+        panel.setContentSize(NSSize(width: max(contentSize.width, panel.contentMinSize.width), height: max(contentSize.height, panel.contentMinSize.height)))
+        if !standardWindow { persistModeSize(); persistPosition() }
+    }
+
     @objc private func toggleWindowMode() {
         persistModeSize()
         if !standardWindow { persistPosition() }
@@ -1951,6 +1978,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         persistModeSize()
         displayMode = mode
         defaults.set(mode.rawValue, forKey: DefaultsKey.displayMode)
+        panel.contentMinSize = NSSize(width: mode.minimumWidth * widgetView.fontScale, height: mode.minimumHeight * widgetView.fontScale)
 
         if standardWindow {
             renderSnapshot()
@@ -2103,7 +2131,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func size(for mode: DisplayMode, screenFrame: NSRect) -> NSSize {
-        NSSize(
+        if mode == .minimal {
+            return NSSize(width: mode.defaultWidth * widgetView.fontScale, height: mode.defaultHeight * widgetView.fontScale)
+        }
+        return NSSize(
             width: savedWidth(for: mode, screenFrame: screenFrame),
             height: savedHeight(for: mode, screenFrame: screenFrame)
         )
@@ -2130,7 +2161,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return mode.defaultWidth
         }
         let screenMaximum = max(mode.minimumWidth, screenFrame.width - 24)
-        return clampCGFloat(width, min: mode.minimumWidth, max: screenMaximum)
+        return clampCGFloat(width, min: mode.minimumWidth * widgetView.fontScale, max: screenMaximum)
     }
 
     private func constrainedHeight(_ height: CGFloat, for mode: DisplayMode, screenFrame: NSRect) -> CGFloat {
@@ -2138,7 +2169,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return mode.defaultHeight
         }
         let screenMaximum = max(mode.minimumHeight, screenFrame.height - 24)
-        return clampCGFloat(height, min: mode.minimumHeight, max: screenMaximum)
+        return clampCGFloat(height, min: mode.minimumHeight * widgetView.fontScale, max: screenMaximum)
     }
 
     private func clampCGFloat(_ value: CGFloat, min minimum: CGFloat, max maximum: CGFloat) -> CGFloat {
@@ -2330,6 +2361,24 @@ private final class GitHubPRView: NSView {
 
     var backgroundOpacity: CGFloat = 0.86 {
         didSet { needsDisplay = true }
+    }
+
+    var fontScale: CGFloat = 1 {
+        didSet { updateScaledBounds() }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateScaledBounds()
+    }
+
+    private func updateScaledBounds() {
+        let scale = min(2, max(0.8, fontScale))
+        // Keep drawing and hit testing in the same logical coordinates.
+        setBoundsSize(NSSize(width: frame.width / scale, height: frame.height / scale))
+        clampListScrollOffset()
+        updateTrackingAreas()
+        needsDisplay = true
     }
 
     var pinnedPullRequestIDs: Set<String> = [] {
@@ -3553,9 +3602,11 @@ if let index = CommandLine.arguments.firstIndex(of: "--screenshots"), CommandLin
     let directory = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     for (name, mode, standard) in [("expanded", DisplayMode.expanded, false), ("compact", .compact, false), ("standard-window", .expanded, true)] {
-        let view = GitHubPRView(frame: NSRect(x: 0, y: 0, width: mode == .expanded ? 640 : 460, height: mode == .expanded ? 200 : 130))
+        let screenshotScale = CGFloat(Double(ProcessInfo.processInfo.environment["GITHUB_WIDGET_SCREENSHOT_FONT_SCALE"] ?? "1") ?? 1)
+        let view = GitHubPRView(frame: NSRect(x: 0, y: 0, width: (mode == .expanded ? 640 : 460) * screenshotScale, height: (mode == .expanded ? 200 : 130) * screenshotScale))
         view.displayMode = mode
         view.standardWindow = standard
+        view.fontScale = screenshotScale
         view.backgroundOpacity = 1
         view.snapshot = try FixtureLoader.normalizedSnapshot()
         view.pinnedPullRequestIDs = ["acme/api#123"]

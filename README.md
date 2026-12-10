@@ -19,6 +19,8 @@ The search command discovers open PRs across repositories. The per-PR view comma
 
 Right-click the widget and enable **Standard Window** to use a titled, resizable macOS window with a Dock entry. This mode lets window managers manage its position and size. The selection persists across restarts. Disable **Standard Window** to return to the floating widget.
 
+Use **Font Size** in the right-click menu to choose 80% through 200%. The setting persists across restarts and applies to both window modes. Row spacing and status chips scale with the text.
+
 ## Screenshots
 
 Screenshots use bundled sample PRs.
